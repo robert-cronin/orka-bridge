@@ -1,7 +1,7 @@
 //! Conversations are per place: switching between this computer and clusters never shows,
 //! continues or confirms another place's turns, and nothing is deleted on a switch.
 use bridge_engine::{
-    agent_folder::DocumentId,
+    agent_folder::{AgentFolder, DocumentId},
     chat::{Channel, ChatError, ChatOwner, ChatSnapshot, ChatState, MAX_CONVERSATIONS},
     chat_cluster::{ClusterChannel, ClusterOpen},
 };
@@ -49,7 +49,12 @@ fn turns(s: &ChatSnapshot) -> Vec<String> {
         .flat_map(|v| v.turns.iter().map(|t| t.message.clone()))
         .collect()
 }
-const NAV: DocumentId = bridge_engine::navigator::CONVERSATION;
+const ID: DocumentId = DocumentId::SAMPLE;
+fn folder() -> (tempfile::TempDir, Arc<AgentFolder>) {
+    let home = tempfile::tempdir().unwrap();
+    let folder = Arc::new(AgentFolder::new(Some(home.path().into())));
+    (home, folder)
+}
 fn sessions(o: &Orka) -> Vec<String> {
     o.bodies
         .iter()
@@ -57,10 +62,11 @@ fn sessions(o: &Orka) -> Vec<String> {
         .collect()
 }
 async fn say(owner: &Arc<ChatOwner>, channel: &Channel, message: &str) -> ChatSnapshot {
+    let (_home, folder) = folder();
     owner
-        .send_navigator_on(channel.clone(), "- web-reader".into(), message.into())
+        .send_on(channel.clone(), folder, message.into())
         .unwrap();
-    let s = settled(owner, channel, NAV).await;
+    let s = settled(owner, channel, ID).await;
     assert_eq!(s.state, ChatState::Ready, "{s:?}");
     s
 }
@@ -85,7 +91,7 @@ async fn two_places_alternate_without_sharing_turns_or_sessions() {
         1,
         "the switch did not start a new conversation"
     );
-    assert_eq!(turns(&owner.status_on(NAV, &b)), ["First on b"]);
+    assert_eq!(turns(&owner.status_on(ID, &b)), ["First on b"]);
     let a = a_orka.lock().unwrap();
     assert_eq!(
         a.log
@@ -118,7 +124,7 @@ async fn a_send_after_switching_goes_to_the_selected_place_only() {
     assert_eq!(f.guest.lock().unwrap().posts("agents").len(), 1);
     // Nothing was deleted or touched on the cluster by the switch.
     let before = orka.lock().unwrap().log.len();
-    let there = owner.status_on(NAV, &remote);
+    let there = owner.status_on(ID, &remote);
     assert_eq!(turns(&there), ["On the cluster", "Again on the cluster"]);
     assert!(there.can_send && there.state == ChatState::Ready);
     assert!(orka.lock().unwrap().requests("DELETE").is_empty());
@@ -127,74 +133,6 @@ async fn a_send_after_switching_goes_to_the_selected_place_only() {
     let back = say(&owner, &remote, "Back on the cluster").await;
     assert_eq!(back.versions.len(), 1);
     assert_eq!(turns(&back).len(), 3);
-    assert_eq!(
-        owner.thinks_with_on(NAV, &remote.place()).unwrap().0.model,
-        "fixture-model"
-    );
-    assert_eq!(
-        owner.thinks_with_on(NAV, &local.place()).unwrap().0.model,
-        "gpt-5.6-terra"
-    );
-}
-
-// The older image is named before anything else is asked of it, the AI connection included: a
-// model that isn't ready there is not the reason the Navigator can't run.
-#[tokio::test]
-async fn an_older_image_is_named_before_the_model_is_checked() {
-    let f = local_fixture::Fixture::older_image().await;
-    f.guest.lock().unwrap().model_ready = false;
-    let local = Channel::Local(f.vm.clone());
-    let owner = ChatOwner::new(tokio::runtime::Handle::current());
-    owner
-        .send_navigator_on(local.clone(), "- web-reader".into(), "Create a task".into())
-        .unwrap();
-    let s = settled(&owner, &local, NAV).await;
-    assert_eq!(s.error, Some(ChatError::WorkspaceOutdated));
-    assert!(f.guest.lock().unwrap().requests.is_empty());
-}
-
-// The client refuses a Navigator request to a guest that didn't advertise the Navigator's names,
-// whoever asks: nothing reaches the guest.
-#[tokio::test]
-async fn the_client_never_sends_a_navigator_request_to_an_older_image() {
-    let f = local_fixture::Fixture::older_image().await;
-    let request = ChatRequest {
-        method: ChatMethod::Get,
-        path: format!("agents/bridge-nav-agent-{}", "a".repeat(32)),
-        after: None,
-        body: None,
-    };
-    assert!(request.navigator() && request.validate().is_ok());
-    let refused =
-        f.vm.with_client(move |_, client| client.chat_request(request).map_err(|e| e.kind()))
-            .await
-            .unwrap();
-    assert_eq!(refused.unwrap_err(), std::io::ErrorKind::Unsupported);
-    assert!(f.guest.lock().unwrap().requests.is_empty());
-}
-
-// A workspace image that predates the Navigator is never sent a Navigator request: such a guest
-// stops serving its channel on one. The refusal is named, and the workspace stays usable.
-#[tokio::test]
-async fn an_older_image_refuses_the_navigator_before_anything_is_sent() {
-    let f = local_fixture::Fixture::older_image().await;
-    let local = Channel::Local(f.vm.clone());
-    let owner = ChatOwner::new(tokio::runtime::Handle::current());
-    owner
-        .send_navigator_on(local.clone(), "- web-reader".into(), "Create a task".into())
-        .unwrap();
-    let s = settled(&owner, &local, NAV).await;
-    assert_eq!(s.error, Some(ChatError::WorkspaceOutdated));
-    assert_eq!(s.state, ChatState::Ready, "never shown as unconfirmed");
-    assert!(f.guest.lock().unwrap().requests.is_empty());
-    // Try a task on the same workspace still works.
-    owner
-        .send_on(local.clone(), f.folder.clone(), "Read it".into())
-        .unwrap();
-    let id = f.folder.document_id();
-    let task = settled(&owner, &local, id).await;
-    assert_eq!(task.state, ChatState::Ready, "{task:?}");
-    assert!(task.error.is_none());
 }
 
 // A turn on a place that is no longer selected keeps running, and Stop still reaches it.
@@ -247,10 +185,10 @@ async fn the_cap_drops_the_oldest_idle_conversation_and_cleans_up_after_it() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     assert!(
-        owner.status_on(NAV, &places[0]).versions.is_empty(),
+        owner.status_on(ID, &places[0]).versions.is_empty(),
         "the oldest was dropped"
     );
-    assert_eq!(turns(&owner.status_on(NAV, &places[1])), ["On place 1"]);
+    assert_eq!(turns(&owner.status_on(ID, &places[1])), ["On place 1"]);
     let deletes = orka.lock().unwrap().requests("DELETE").len();
     assert_eq!(deletes, 3, "its Task, Session and Agent");
 }
@@ -263,18 +201,19 @@ async fn another_ai_connection_shows_the_conversation_read_only_until_new() {
     let other = cluster("team", "another", open);
     let owner = ChatOwner::new(tokio::runtime::Handle::current());
     say(&owner, &first, "On the first connection").await;
-    let view = owner.status_on(NAV, &other);
+    let view = owner.status_on(ID, &other);
     assert!(view.read_only && !view.can_send);
     assert_eq!(turns(&view), ["On the first connection"]);
+    let (_home, folder) = folder();
     assert_eq!(
         owner
-            .send_navigator_on(other.clone(), String::new(), "Hello".into())
+            .send_on(other.clone(), folder, "Hello".into())
             .unwrap_err(),
         ChatError::PlaceChanged
     );
-    assert!(!owner.status_on(NAV, &first).read_only);
-    owner.new_conversation_on(&other, NAV).unwrap();
-    assert!(!owner.status_on(NAV, &other).read_only);
+    assert!(!owner.status_on(ID, &first).read_only);
+    owner.new_conversation_on(&other, ID).unwrap();
+    assert!(!owner.status_on(ID, &other).read_only);
 }
 
 /// The released guest's Chat contract (protocol at 807a59c1), vendored: only the Try a task
@@ -391,7 +330,6 @@ async fn every_local_request_is_one_the_released_guest_accepts() {
             released_guest_accepts(r),
             "the released guest would refuse {r:?}"
         );
-        assert!(!r.navigator());
         assert!(!(r.method == ChatMethod::Delete && !r.path.starts_with("tasks/")));
     }
 }
