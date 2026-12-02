@@ -350,6 +350,74 @@ impl RunTransport for OrkaStreamTransport {
     }
 }
 
+impl OrkaStreamTransport {
+    /// A conversation's raw round trip: the exact checked request line from `chat_cluster`,
+    /// with this access's bearer. Writes recheck the frozen destination first, as Send's do.
+    /// Returns the status and the whole bounded body; a reply echoing a credential is refused.
+    pub(crate) async fn exchange(
+        &self,
+        method: bridge_runtime_protocol::ChatMethod,
+        uri: &str,
+        body: Option<&[u8]>,
+    ) -> Result<(u16, Vec<u8>), ErrorKind> {
+        use bridge_runtime_protocol::ChatMethod;
+        let deadline = Instant::now() + REQUEST_TIMEOUT;
+        if self.read_only || !uri.starts_with("/api/v1/") {
+            return Err(ErrorKind::Configuration);
+        }
+        if method != ChatMethod::Get {
+            let validation = timeout_at(
+                deadline,
+                self.current
+                    .revalidate_binding(&self.binding, &self.creator),
+            )
+            .await;
+            if !matches!(validation, Ok(Ok(()))) {
+                self.connection.close().await;
+                return Err(match validation {
+                    Ok(Err(ClusterError::Denied)) => ErrorKind::Permission,
+                    _ => ErrorKind::Identity,
+                });
+            }
+        }
+        let method = match method {
+            ChatMethod::Get => "GET",
+            ChatMethod::Post => "POST",
+            ChatMethod::Delete => "DELETE",
+        };
+        self.authorized(|bearer| async move {
+            let deadline = Instant::now() + REQUEST_TIMEOUT;
+            let (status, bytes) = self
+                .connection
+                .exchange(method, uri, &bearer, body, deadline)
+                .await?;
+            if echoes(&bytes, &self.guarded(&bearer)) {
+                return Err(ErrorKind::Response);
+            }
+            // A rejected credential is the access's to renew, not a reply to judge.
+            if status == 401 {
+                return Err(ErrorKind::Authentication);
+            }
+            Ok((status, bytes))
+        })
+        .await
+    }
+}
+
+/// Whether a reply carries a credential: as raw bytes, or once decoded, where a JSON escape such
+/// as `e` turns back into the bearer itself. The reply is decoded before it is read.
+fn echoes(bytes: &[u8], secrets: &[impl AsRef<str>]) -> bool {
+    let decoded = serde_json::from_slice::<Value>(bytes).ok();
+    secrets.iter().any(|secret| {
+        let secret: &str = secret.as_ref();
+        !secret.is_empty()
+            && (bytes.windows(secret.len()).any(|w| w == secret.as_bytes())
+                || decoded
+                    .as_ref()
+                    .is_some_and(|value| super::client::echoed(value, secret)))
+    })
+}
+
 // Own the forward immediately: cancellation during handshake must not detach it.
 #[derive(Default)]
 struct Drivers {
@@ -595,6 +663,75 @@ impl Connection {
         result
     }
 }
+impl Connection {
+    /// One request whose status the caller judges. Never retried; an incomplete response
+    /// closes the lease, as for every other request on it.
+    async fn exchange(
+        &self,
+        method: &str,
+        uri: &str,
+        bearer: &str,
+        body: Option<&[u8]>,
+        deadline: Instant,
+    ) -> Result<(u16, Vec<u8>), ErrorKind> {
+        let deadline = deadline.min(Instant::now() + REQUEST_TIMEOUT);
+        let result = timeout_at(deadline, async {
+            if self.closed.load(Ordering::SeqCst) {
+                return Err(ErrorKind::Transport);
+            }
+            let mut authorization = HeaderValue::from_str(&format!("Bearer {bearer}"))
+                .map_err(|_| ErrorKind::Configuration)?;
+            authorization.set_sensitive(true);
+            let mut request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::HOST, "orka")
+                .header(header::AUTHORIZATION, authorization)
+                .header(header::ACCEPT_ENCODING, "identity");
+            if body.is_some() {
+                request = request.header(header::CONTENT_TYPE, "application/json");
+            }
+            let request = request
+                .body(Full::new(Bytes::from(body.unwrap_or_default().to_vec())))
+                .map_err(|_| ErrorKind::Configuration)?;
+            let mut sender = self.sender.lock().await;
+            let sender = sender.as_mut().ok_or(ErrorKind::Transport)?;
+            sender.ready().await.map_err(|_| ErrorKind::Transport)?;
+            let response = sender
+                .send_request(request)
+                .await
+                .map_err(|_| ErrorKind::Transport)?;
+            let status = response.status().as_u16();
+            if response
+                .headers()
+                .get(header::CONTENT_LENGTH)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse::<u64>().ok())
+                .is_some_and(|n| n > CAP as u64)
+            {
+                return Err(ErrorKind::Response);
+            }
+            let mut incoming = response.into_body();
+            let mut bytes = Vec::new();
+            while let Some(frame) = incoming.frame().await {
+                let frame = frame.map_err(|_| ErrorKind::Transport)?;
+                if let Ok(data) = frame.into_data() {
+                    if data.len() > CAP - bytes.len() {
+                        return Err(ErrorKind::Response);
+                    }
+                    bytes.extend_from_slice(&data);
+                }
+            }
+            Ok((status, bytes))
+        })
+        .await
+        .unwrap_or(Err(ErrorKind::Deadline));
+        if result.is_err() {
+            self.close().await;
+        }
+        result
+    }
+}
 fn kube_error(error: kube::Error) -> ErrorKind {
     match error {
         kube::Error::Api(e) if e.code == 401 => ErrorKind::Authentication,
@@ -607,6 +744,27 @@ fn kube_error(error: kube::Error) -> ErrorKind {
 mod tests {
     use super::*;
     use std::sync::Arc;
+    #[test]
+    fn a_reply_echoing_a_bearer_through_json_escapes_is_refused() {
+        let (bearer, creator) = ("fixture-access-token", "fixture-creator-token");
+        // `e` is `e`: the raw bytes never contain either token, the decoded answer does.
+        for body in [
+            r#"{"status":{"answer":"fixture-access-token"}}"#,
+            r#"{"items":[{"fixture-creator-token":true}]}"#,
+            r#"{"status":{"answer":"fixture-access-token"}}"#,
+            "not json, but fixture-creator-token",
+        ] {
+            assert!(echoes(body.as_bytes(), &[bearer, creator]), "{body}");
+        }
+        for body in [
+            r#"{"status":{"answer":"fixture-access"}}"#,
+            "plain text",
+            "",
+        ] {
+            assert!(!echoes(body.as_bytes(), &[bearer, creator]), "{body}");
+        }
+        assert!(!echoes(br#"{"a":""}"#, &["", ""]));
+    }
     #[tokio::test]
     async fn waits_for_sender_readiness_without_closing_a_healthy_connection() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
