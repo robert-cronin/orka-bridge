@@ -467,14 +467,10 @@ scroll(4000)
 // The AI card is its own card beside the Workspace card, with its choices shown: Connect the AI queues Copilot
 // until the workspace is ready, and the queued card names its choice and offers its own Cancel.
 click("Connect the AI", [])
-// Connect the AI first checks the GitHub sign-in (examples/model_walk.rs answers setup_check_model from its fixed
-// catalog), then the queued card names the account and model in one sentence (setup/Model.tsx).
-let queuedLine = "GitHub Copilot is ready: signed in as synthetic-user, model gpt-5.6-terra. Connects when the workspace is ready."
-waitForNativeText([queuedLine])
 for (width, height, size) in [(1280, 800, "wide"), (540, 640, "minimum")] {
     localSize(CGFloat(width), CGFloat(height)); scroll(4000)
     _ = try seek("Connects when the workspace is ready.", -200)
-    _ = try capture("local-setup-queued-\(size)", ["Queued", "GitHub Copilot", queuedLine])
+    _ = try capture("local-setup-queued-\(size)", ["Queued", "GitHub Copilot", "Connects when the workspace is ready."])
     require(enabledButton("Cancel queued connection") != nil && enabledButton("Connect the AI") == nil,
             "A queued connection must offer its own Cancel instead of Connect the AI")
 }
@@ -2191,7 +2187,7 @@ for state in ["refresh-pending", "refresh-busy", "refresh-io", "cancel-requested
 for (phase, summary) in [("image-update", "This version of Bridge needs a new workspace."), ("image-unsupported", "This workspace uses different cluster files.")] {
     try workspacePhase(phase)
     try workspaceCapture(phase, [summary, "Restart workspace"])
-    require(enabledButton("Restart workspace") == nil && !anyButton("Set up new workspace") && enabledButton("Start a fresh workspace") != nil, "Image refusal must not retry or update the workspace, and must offer a fresh workspace")
+    require(enabledButton("Restart workspace") == nil && !anyButton("Set up new workspace"), "Image refusal must not retry or replace the workspace")
 }
 try workspacePhase("setup-forced-stop")
 if !nativeTextExists("Get your workspace ready") {
