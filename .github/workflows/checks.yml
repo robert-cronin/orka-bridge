@@ -232,11 +232,55 @@ jobs:
           cp public/licenses/*.txt windows-artifact/licenses/
           for notice in public/licenses/*.txt; do cmp "$notice" "windows-artifact/licenses/${notice##*/}"; done
           # Embedded frontend, but debug-only local-image integration remains enabled.
+          # Beside the release build, so both use the one VM engine in native/qemu.
           npm run tauri -- build --debug --features custom-protocol --no-bundle -- --locked
-          mkdir -p windows-artifact/development/licenses
-          cp src-tauri/target/debug/orka-bridge.exe windows-artifact/development/
-          cp public/licenses/*.txt windows-artifact/development/licenses/
-          for notice in public/licenses/*.txt; do cmp "$notice" "windows-artifact/development/licenses/${notice##*/}"; done
+          cp src-tauri/target/debug/orka-bridge.exe windows-artifact/orka-bridge-development.exe
+      - name: Windows VM engine beside the executables
+        if: runner.os == 'Windows' && matrix.suite == 'bundle'
+        timeout-minutes: 5
+        shell: pwsh
+        env:
+          # The unchanged engine shipped in a published release, read anonymously and pinned by
+          # digest. Its runtime manifest must match runtime_manifest_pin in local_vm_native.rs.
+          ENGINE_RELEASE_URL: https://github.com/orka-agents/orka-bridge/releases/download/v0.1.4/bridge-windows-x64.zip
+          ENGINE_RELEASE_BYTES: '58110067'
+          ENGINE_RELEASE_SHA256: 8de673801d589351533960b6f1ac7fe1d87b8140f04ab6e6f2d9b4e53cf4dc48
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $native = Get-Content src-tauri/src/local_vm_native.rs -Raw
+          if ($native -notmatch '(?s)fn runtime_manifest_pin\(\) -> FilePin \{.*?bytes: (\d+),\s*sha256: "([0-9a-f]{64})"') { throw 'Runtime manifest pin not found' }
+          $pinBytes = [long]$Matches[1]; $pinSha = $Matches[2]
+          $policy = Get-Content ../runtime/windows/runtime-inputs.json -Raw | ConvertFrom-Json
+          if ($policy.runtimeManifest.bytes -ne $pinBytes -or $policy.runtimeManifest.sha256 -ne $pinSha) { throw 'Runtime inputs and native pin differ' }
+          $zip = Join-Path $env:RUNNER_TEMP "engine-$([Guid]::NewGuid().ToString('N')).zip"
+          Invoke-WebRequest -Uri $env:ENGINE_RELEASE_URL -OutFile $zip
+          if ((Get-Item $zip).Length -ne [long]$env:ENGINE_RELEASE_BYTES -or (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:ENGINE_RELEASE_SHA256) { throw 'Engine release differs from its pin' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $artifact = (Resolve-Path windows-artifact).Path
+          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            foreach ($entry in $archive.Entries) {
+              if (!($entry.FullName.StartsWith('native/qemu/') -or $entry.FullName -eq 'QEMU-SOURCE.txt') -or $entry.FullName.EndsWith('/')) { continue }
+              $target = [IO.Path]::GetFullPath((Join-Path $artifact $entry.FullName))
+              if (!$target.StartsWith($artifact + [IO.Path]::DirectorySeparatorChar)) { throw "Unsafe engine path: $($entry.FullName)" }
+              [void][IO.Directory]::CreateDirectory((Split-Path $target))
+              [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target)
+            }
+          } finally { $archive.Dispose() }
+          $qemuRoot = Join-Path $artifact 'native/qemu'
+          $manifestPath = Join-Path $qemuRoot 'provenance/runtime-manifest.json'
+          if ((Get-Item $manifestPath).Length -ne $pinBytes -or (Get-FileHash $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $pinSha) { throw 'Engine manifest differs from the native pin' }
+          $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
+          $expected = @('provenance/runtime-manifest.json') + @($manifest.files.path)
+          $actual = @(Get-ChildItem $qemuRoot -File -Recurse | ForEach-Object { [IO.Path]::GetRelativePath($qemuRoot, $_.FullName).Replace('\', '/') })
+          if (Compare-Object ($expected | Sort-Object) ($actual | Sort-Object)) { throw 'Engine inventory differs from its manifest' }
+          foreach ($row in $manifest.files) {
+            $file = Join-Path $qemuRoot $row.path
+            if ((Get-Item $file).Length -ne $row.bytes -or (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant() -ne $row.sha256) { throw "Engine file differs: $($row.path)" }
+          }
+          $sourceSha = $policy.assets.'bridge-windows-runtime-source.zip'.sha256
+          if (!(Get-Content (Join-Path $artifact 'QEMU-SOURCE.txt') -Raw).Contains("SHA256: $sourceSha")) { throw 'QEMU source notice differs' }
+          Write-Output "Verified $($actual.Count) engine files under native/qemu, including native/qemu/provenance/runtime-manifest.json."
       - name: Windows integrated debug lifecycle walk (no VM)
         if: runner.os == 'Windows' && matrix.suite == 'bundle'
         timeout-minutes: 5
