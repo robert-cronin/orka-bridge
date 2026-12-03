@@ -492,10 +492,12 @@ export default function Setup({ ref, onOpenExample, onOpenAgent, onStatus, onMod
   useImperativeHandle(ref, () => ({ showPlaces() { if (view !== 'places') back(); }, showLocal() { openLocal(); }, showCluster(item?: Place, selected = false) { chooseCluster(item, selected); } }));
   const titleId = active ? 'page-title' : undefined;
   if (!status && !error || launchPending) return <><h1 id={titleId}>Clusters</h1><p role="status">Checking the workspace…</p></>;
-  // Native's fresh-workspace plan also says whether first install would reuse a download already on this computer.
+  // Native's fresh-workspace plan also says whether first install would reuse a download already on this computer,
+  // or the copy that came with Bridge.
   const downloaded = status?.workspaceFreshPlan?.image.kind === 'cached';
+  const included = status?.workspaceFreshPlan?.image.kind === 'included';
   // On a build without the local cluster the cluster route is the way on: the Clusters list, with This computer's reason beside Add a cluster.
-  if (welcome && status) return <Welcome titleId={titleId} onStart={startJob} onExample={start} onCluster={localOff ? start : () => chooseCluster()} unavailable={localOff} requirements={requirements} downloaded={downloaded} />;
+  if (welcome && status) return <Welcome titleId={titleId} onStart={startJob} onExample={start} onCluster={localOff ? start : () => chooseCluster()} unavailable={localOff} requirements={requirements} downloaded={downloaded} included={included} />;
   if (jobRunMode && firstJob) return <JobRun key={firstJob.id} job={firstJob} active={active} guided={guided} discarding={discardingJob} discardError={jobError} onDiscard={() => { void discardJob(); }} onResultAvailable={recordJobResult} onResultInvalidated={clearJobResult} onManageConnection={() => setLeaveJobRun(true)} onBack={() => { setLeaveJobRun(true); onJobDone?.(); }} />;
   if (firstJobUnreadable) return <div className="places-workspace">
     <div className="workspace-heading places-heading"><h1 ref={heading} tabIndex={-1} id={titleId}>Saved job needs attention</h1></div>
@@ -562,7 +564,7 @@ export default function Setup({ ref, onOpenExample, onOpenAgent, onStatus, onMod
                 <label htmlFor="workspace-local">On this computer</label>{localOff ? <span className="chip">{unavailableCopy.line}</span> : <span className="chip">Recommended</span>}
                 <div className="workspace-option-detail">
                   {localOff ? <p className="workspace-option-req" id="workspace-local-off">{unavailableCopy.reason}</p>
-                    : <p className="workspace-option-req">{requirements ? <KeepUnits text={setupNeeds(requirements, downloaded)} /> : requirements === undefined ? "Reading this build's requirements…" : 'Requirements are not available yet for this build.'}</p>}
+                    : <p className="workspace-option-req">{requirements ? <KeepUnits text={setupNeeds(requirements, downloaded, included)} /> : requirements === undefined ? "Reading this build's requirements…" : 'Requirements are not available yet for this build.'}</p>}
                   {location === 'local' && view === 'local' && !error && status && requirements && status.localVm !== 'notIntegrated' && <Preflight requiredMemoryBytes={requirements.memoryBytes} onBlocked={setPreflightBlocked} onFailed={setPreflightFailed} onCluster={() => { if (firstJob) chooseCluster(); else { setLocation('cluster'); document.getElementById('workspace-cluster')?.focus(); } }} onSetUpLater={onSetUpLater} />}
                   {!localOff && !(location === 'local' && preflightFailed) && <Disclosure label="What's inside" open={inside} controls="workspace-inside" onOpenChange={setInside}>
                     <div id="workspace-inside" hidden={!inside}>

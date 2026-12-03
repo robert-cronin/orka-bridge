@@ -504,9 +504,15 @@ impl LocalFactory for NativeFactory {
     fn fresh_image(&self) -> crate::workspace_fresh::FreshImage {
         use crate::workspace_fresh::{download_sizes, image_cached, FreshImage};
         match &self.source {
-            image::ImageSource::Pinned { profile, .. } => {
+            image::ImageSource::Pinned { profile, host } => {
                 if image_cached(&self.cache, &profile.pin.manifest_sha256) {
                     FreshImage::Cached
+                } else if crate::runtime::acquire::image_included(
+                    &profile.pin,
+                    &profile.manifest,
+                    host,
+                ) {
+                    FreshImage::Included
                 } else {
                     FreshImage::Download {
                         bytes: download_sizes(&profile.manifest).map(|(download, _)| download),
@@ -518,10 +524,12 @@ impl LocalFactory for NativeFactory {
         }
     }
     fn fresh_download_check(&self) -> crate::local_vm::FreshCheck<'_> {
-        use crate::workspace_fresh::{cached_check, download_check, download_sizes};
+        use crate::workspace_fresh::{
+            available_space, cached_check, download_check, download_sizes, space_check,
+        };
         Box::pin(async move {
-            let profile = match &self.source {
-                image::ImageSource::Pinned { profile, .. } => profile,
+            let (profile, host) = match &self.source {
+                image::ImageSource::Pinned { profile, host } => (profile, host),
                 #[cfg(debug_assertions)]
                 image::ImageSource::Development => return Ok(()),
             };
@@ -529,6 +537,11 @@ impl LocalFactory for NativeFactory {
                 return cached.map_err(|reason| (reason, None));
             }
             let needed = download_sizes(&profile.manifest).map(|(_, needed)| needed);
+            // Files that came with Bridge need room in the cache, not a reachable download.
+            if crate::runtime::acquire::image_included(&profile.pin, &profile.manifest, host) {
+                return space_check(available_space(&self.cache), needed.unwrap_or(0))
+                    .map_err(|reason| (reason, needed));
+            }
             download_check(&self.cache, &profile.pin, needed.unwrap_or(0))
                 .await
                 .map_err(|reason| (reason, needed))

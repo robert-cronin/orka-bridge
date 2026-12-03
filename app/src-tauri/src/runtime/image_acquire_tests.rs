@@ -602,3 +602,63 @@ fn decoding_needs_no_thread_from_the_blocking_pool() {
         assert!(result.expect("acquisition stalled").is_ok());
     });
 }
+#[tokio::test]
+async fn files_that_came_with_bridge_are_used_only_when_they_match_their_pins() {
+    let (mut image, files) = two_chunk_image();
+    let (server, mut client) = serve(&mut image, &files).await;
+    let bundled = tempfile::tempdir().unwrap();
+    client.bundled = Some(bundled.path().to_owned());
+    for (asset, data) in image.assets.iter().zip(&files) {
+        std::fs::write(bundled.path().join(&asset.location.leaf), data).unwrap();
+    }
+    // Same size, different bytes: refused before any byte is used, then downloaded.
+    let mut changed = files[1].clone();
+    changed[0] ^= 1;
+    std::fs::write(
+        bundled.path().join(&image.assets[1].location.leaf),
+        &changed,
+    )
+    .unwrap();
+    // Absent: downloaded.
+    std::fs::remove_file(bundled.path().join(&image.assets[2].location.leaf)).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let cache = ImageCache::open(&temp.path().join("cache")).unwrap();
+    let (_sender, closed) = watch::channel(false);
+    let events = std::sync::Mutex::new(Vec::new());
+    let set = acquire_image(&image, &cache, &client, closed, |event| {
+        events.lock().unwrap().push(event)
+    })
+    .await
+    .unwrap();
+    assert_eq!(server.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(set.image().disk_sha256(), image.disk_sha256());
+    let total: u64 = files.iter().map(|b| b.len() as u64).sum();
+    assert!(events
+        .into_inner()
+        .unwrap()
+        .contains(&ImageProgress::Download {
+            bytes: total,
+            total
+        }));
+}
+#[tokio::test]
+async fn a_complete_bundle_needs_no_network() {
+    let (mut image, files) = two_chunk_image();
+    let (server, mut client) = serve(&mut image, &files).await;
+    let bundled = tempfile::tempdir().unwrap();
+    client.bundled = Some(bundled.path().to_owned());
+    for (asset, data) in image.assets.iter().zip(&files) {
+        std::fs::write(bundled.path().join(&asset.location.leaf), data).unwrap();
+    }
+    // A name that is not one plain file name is never looked up.
+    assert!(!plain_leaf("../fixture-1"));
+    assert!(!plain_leaf(""));
+    let temp = tempfile::tempdir().unwrap();
+    let cache = ImageCache::open(&temp.path().join("cache")).unwrap();
+    let (_sender, closed) = watch::channel(false);
+    acquire_image(&image, &cache, &client, closed, |_| {})
+        .await
+        .unwrap();
+    assert_eq!(server.calls.load(Ordering::SeqCst), 0);
+    assert!(cache.verified(&image).unwrap().is_some());
+}

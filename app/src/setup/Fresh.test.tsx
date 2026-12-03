@@ -333,6 +333,8 @@ test('fresh workspace replies are exact', () => {
   expect(isFreshStatus({ state: 'conflict', found: [] })).toBe(false);
   expect(isFreshStatus({ state: 'replaced', transaction, ai: 'unconfirmed', reclaimable: [], cleaning: false })).toBe(true);
   expect(isFreshPlan({ image: { kind: 'cached' } })).toBe(true);
+  expect(isFreshPlan({ image: { kind: 'included' } })).toBe(true);
+  expect(isFreshPlan({ image: { kind: 'included', bytes: 9 } })).toBe(false);
   expect(isFreshPlan({ blocked: 'updateHistory', image: { kind: 'download', bytes: 9 } })).toBe(true);
   expect(isFreshPlan({ image: { kind: 'download' } })).toBe(true);
   expect(isFreshPlan({ image: { kind: 'download', bytes: -1 } })).toBe(false);

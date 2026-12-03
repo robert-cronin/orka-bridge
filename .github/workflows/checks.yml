@@ -66,6 +66,14 @@ jobs:
             suite: bundle
             timeout: 45
             rust-cache: app-windows-2022-bundle-rust-1.98.1
+          # The installer that carries the workspace image: its own row, so the 2 GB image
+          # never slows the bundle walks above.
+          - os: windows-2022
+            artifact: windows-x64-setup-with-workspace
+            suite: workspace-installer
+            timeout: 75
+            rust-cache: app-windows-2022-workspace-installer-rust-1.98.1
+            rust-cache-restore: app-windows-2022-bundle-rust-1.98.1
           # Keep cold Mac debug/helper checks separate from release checks too.
           - os: macos-15
             artifact: macos-arm64-debug-checks
@@ -225,19 +233,23 @@ jobs:
             app/src-tauri/target
           key: ${{ steps.rust-cache.outputs.cache-primary-key }}
       - name: Windows executable
-        if: runner.os == 'Windows' && matrix.suite == 'bundle'
+        if: runner.os == 'Windows' && (matrix.suite == 'bundle' || matrix.suite == 'workspace-installer')
+        env:
+          SUITE: ${{ matrix.suite }}
         run: |
           npm run tauri -- build --no-bundle -- --locked
           mkdir -p windows-artifact/licenses
           cp src-tauri/target/release/orka-bridge.exe windows-artifact/
           cp public/licenses/*.txt windows-artifact/licenses/
           for notice in public/licenses/*.txt; do cmp "$notice" "windows-artifact/licenses/${notice##*/}"; done
+          # The installer with the workspace needs only the release build.
+          if [ "$SUITE" = workspace-installer ]; then exit 0; fi
           # Embedded frontend, but debug-only local-image integration remains enabled.
           # Beside the release build, so both use the one VM engine in native/qemu.
           npm run tauri -- build --debug --features custom-protocol --no-bundle -- --locked
           cp src-tauri/target/debug/orka-bridge.exe windows-artifact/orka-bridge-development.exe
       - name: Windows VM engine beside the executables
-        if: runner.os == 'Windows' && matrix.suite == 'bundle'
+        if: runner.os == 'Windows' && (matrix.suite == 'bundle' || matrix.suite == 'workspace-installer')
         timeout-minutes: 5
         shell: pwsh
         env:
@@ -451,6 +463,110 @@ jobs:
           [void][Fixture.Cred]::CredDeleteW($other, 1, 0)
           Remove-Item -LiteralPath (Join-Path $agents $mark)
           Write-Output 'Installed per user and inspected; uninstall kept user data, and with /DELETEAPPDATA removed only Bridge''s.'
+      # The pinned workspace image, from the image release the app's compiled pin names, each
+      # file checked by size and SHA-256 as the app checks a download.
+      - name: Windows workspace image for the installer
+        if: runner.os == 'Windows' && matrix.suite == 'workspace-installer'
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Whatever image this build pins: its manifest file and digest, release name and download
+          # base all come from the compiled pin, so a new image or host needs no change here.
+          $source = Get-Content src-tauri/src/local_vm_image.rs -Raw
+          if ($source -notmatch '(?s)ImageTarget::WindowsAmd64 => \(\s*include_bytes!\("\.\./\.\./\.\./([A-Za-z0-9/._-]+\.json)"\)\.as_slice\(\),\s*"([0-9a-f]{64})"') { throw 'Windows image pin not found in local_vm_image.rs' }
+          $manifestPath = "../$($Matches[1])"
+          $digest = $Matches[2]
+          if ($source -notmatch '(?s)fn shipping_image.*?release_image\(\s*target,\s*manifest,\s*digest,\s*"([A-Za-z0-9._-]+)"') { throw 'Pinned image release not found in local_vm_image.rs' }
+          $release = $Matches[1]
+          if ($source -notmatch 'let base = format!\("(https://[A-Za-z0-9./_-]+/)\{release\}/"\);') { throw 'Image download base not found in local_vm_image.rs' }
+          $base = "$($Matches[1])$release/"
+          if ((Get-FileHash $manifestPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $digest) { throw 'Image manifest differs from the compiled pin' }
+          $manifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
+          $files = @($manifest.artifact.chunks | ForEach-Object { [pscustomobject]@{ name = $_.name; bytes = [long]$_.bytes; sha256 = $_.sha256 } }) +
+            @('kernel', 'initrd' | ForEach-Object { $boot = $manifest.directBoot.$_; [pscustomobject]@{ name = $boot.name; bytes = [long]$boot.bytes; sha256 = $boot.sha256 } })
+          $out = New-Item -ItemType Directory workspace-image
+          Copy-Item $manifestPath (Join-Path $out 'manifest-windows-amd64.json')
+          foreach ($file in $files) {
+            if ($file.name -notmatch '^[A-Za-z0-9._-]+$') { throw "Unexpected image file name: $($file.name)" }
+            $target = Join-Path $out $file.name
+            Invoke-WebRequest -Uri "$base$($file.name)" -OutFile $target
+            if ((Get-Item $target).Length -ne $file.bytes -or (Get-FileHash $target -Algorithm SHA256).Hash.ToLowerInvariant() -ne $file.sha256) { throw "Image file differs from its pin: $($file.name)" }
+          }
+          $payload = ($files | Measure-Object bytes -Sum).Sum
+          # NSIS installers stop at 2 GiB, and gzip data does not compress further. Leave room for
+          # the app and engine (about 50 MB compressed).
+          $limit = [long][math]::Pow(2, 31) - 1
+          if ($payload + 100MB -gt $limit) { throw "The workspace image ($payload bytes) leaves less than 100 MB under the installer's 2 GiB limit ($limit bytes)" }
+          Write-Output "Workspace image from $base : $($files.Count) files, $payload bytes; $($limit - $payload) bytes left under the 2 GiB limit."
+      - name: Windows installer with the workspace
+        if: runner.os == 'Windows' && matrix.suite == 'workspace-installer'
+        timeout-minutes: 40
+        run: |
+          cmp src-tauri/target/release/orka-bridge.exe windows-artifact/orka-bridge.exe
+          npm run tauri -- bundle --bundles nsis --no-sign --no-binary-patching --config src-tauri/installer/windows.conf.json --config src-tauri/installer/windows-workspace.conf.json
+          cmp src-tauri/target/release/orka-bridge.exe windows-artifact/orka-bridge.exe
+          setups=(src-tauri/target/release/bundle/nsis/*-setup.exe)
+          test "${#setups[@]}" = 1
+          mkdir windows-installer
+          cp "${setups[0]}" windows-installer/bridge-windows-x64-setup-with-workspace.exe
+          size=$(stat -c %s windows-installer/bridge-windows-x64-setup-with-workspace.exe)
+          limit=2147483647
+          echo "Installer with the workspace: $size bytes; $((limit - size)) bytes under the 2 GiB limit."
+          test "$size" -lt "$limit"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: runner.os == 'Windows' && matrix.suite == 'workspace-installer'
+        with:
+          name: bridge-windows-x64-setup-with-workspace
+          path: app/windows-installer/bridge-windows-x64-setup-with-workspace.exe
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+      # Install what was uploaded, not the local file; wait and try once more if the upload
+      # is not listed yet.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        id: workspace-setup-download
+        if: runner.os == 'Windows' && matrix.suite == 'workspace-installer'
+        continue-on-error: true
+        with:
+          name: bridge-windows-x64-setup-with-workspace
+          path: ${{ runner.temp }}/uploaded-setup
+      - name: Wait for the uploaded installer with the workspace to be listed
+        if: runner.os == 'Windows' && matrix.suite == 'workspace-installer' && steps.workspace-setup-download.outcome == 'failure'
+        shell: bash
+        run: sleep 30
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: runner.os == 'Windows' && matrix.suite == 'workspace-installer' && steps.workspace-setup-download.outcome == 'failure'
+        with:
+          name: bridge-windows-x64-setup-with-workspace
+          path: ${{ runner.temp }}/uploaded-setup
+      - name: Windows installer with the workspace installs it beside the app (no VM)
+        if: runner.os == 'Windows' && matrix.suite == 'workspace-installer'
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Join-Path $env:RUNNER_TEMP 'uploaded-setup/bridge-windows-x64-setup-with-workspace.exe'
+          if ((Get-FileHash $setup).Hash -ne (Get-FileHash windows-installer/bridge-windows-x64-setup-with-workspace.exe).Hash) { throw 'Uploaded installer differs from the one built' }
+          $dir = Join-Path $env:RUNNER_TEMP "Bridge install café $([Guid]::NewGuid().ToString('N'))"
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          $run = Start-Process -FilePath $setup -ArgumentList @('/S', "/D=$dir") -Wait -PassThru
+          if ($run.ExitCode) { throw "Installer exited $($run.ExitCode)" }
+          Write-Output "Silent install took $([math]::Round($clock.Elapsed.TotalSeconds)) seconds."
+          & ../scripts/verify-windows-engine.ps1 -Artifact $dir -Native src-tauri/src/local_vm_native.rs -Inputs ../runtime/windows/runtime-inputs.json
+          # Exactly the staged image files, byte for byte; the app checks them against its pins again.
+          $staged = @(Get-ChildItem workspace-image -File -Force | Sort-Object Name)
+          $installed = @(Get-ChildItem (Join-Path $dir 'workspace') -Recurse -Force | Sort-Object Name)
+          if (($installed.Name -join ',') -ne ($staged.Name -join ',')) { throw "Installed workspace files differ: $($installed.Name -join ', ')" }
+          foreach ($file in $staged) {
+            if ((Get-FileHash (Join-Path $dir "workspace/$($file.Name)")).Hash -ne (Get-FileHash $file.FullName).Hash) { throw "Installed workspace file differs: $($file.Name)" }
+          }
+          $used = (Get-ChildItem $dir -Recurse -Force -File | Measure-Object Length -Sum).Sum
+          Write-Output "Installed: $used bytes in the app folder, $(($staged | Measure-Object Length -Sum).Sum) of them the workspace image."
+          $run = Start-Process -FilePath (Join-Path $dir 'uninstall.exe') -ArgumentList @('/S', "_?=$dir") -Wait -PassThru
+          if ($run.ExitCode) { throw "Uninstaller exited $($run.ExitCode)" }
+          $left = @(Get-ChildItem $dir -Recurse -Force | ForEach-Object { [IO.Path]::GetRelativePath($dir, $_.FullName) })
+          if (($left -join ',') -ne 'uninstall.exe') { throw "Uninstall left files: $($left -join ', ')" }
       # Restored targets do not include generated helper resources. Warm debug
       # dependencies outside the lifecycle walk's six-minute desktop deadline.
       - name: Prepare Mac lifecycle build

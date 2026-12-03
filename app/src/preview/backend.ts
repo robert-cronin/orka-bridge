@@ -63,6 +63,7 @@ export const scenarios = {
   wsReinstall: 'Reopened after an interrupted first install: Bridge installs it again from the start',
   firstDownloadFails: 'First run: the workspace download fails once',
   firstCached: 'First run with the workspace download already on this computer',
+  firstIncluded: 'First run with the workspace that came with Bridge',
   firstTestFails: 'First run: the first test fails',
   firstTestStale: 'First run: the first test needs running again',
   firstTestUnknown: 'First run: the first test result is unknown',
@@ -110,7 +111,7 @@ let gh: Gh = (['missing', 'signedOut', 'signedIn'] as const).find(value => value
 const now = () => Date.now() * speed;
 // The first-run scenarios start as a new computer does and differ only where they say.
 const copilotScenario = scenario.startsWith('copilot');
-const firstRun = scenario === 'firstDownloadFails' || scenario === 'firstCached' || scenario === 'firstTestFails' || scenario === 'firstTestStale' || scenario === 'firstTestUnknown' || copilotScenario;
+const firstRun = scenario === 'firstDownloadFails' || scenario === 'firstCached' || scenario === 'firstIncluded' || scenario === 'firstTestFails' || scenario === 'firstTestStale' || scenario === 'firstTestUnknown' || copilotScenario;
 // noWorkspace…: a build without the local cluster (a Linux build) reports this computer as not integrated.
 const noWorkspace = scenario === 'noWorkspace' || scenario === 'noWorkspaceChosen';
 // job…: a first job saved from Welcome is native intent, kept across launches until it is discarded.
@@ -507,7 +508,7 @@ function clusterReply(command: string, args?: Record<string, unknown>): unknown 
 // Scenarios that open in states the ordinary walk can't reach. Replies come from ./fixtures; a command
 // a scenario doesn't own falls through to the ordinary script in handle().
 const unscripted = Symbol('unscripted');
-const added = !['fresh', 'ready', 'connected', 'restart', 'ghMissing', 'ghSignedOut', 'runFails', 'vmFailed', 'clusterReady', 'clusterContexts', 'wsStarting', 'wsReadyNoAi', 'wsReinstall', 'firstDownloadFails', 'firstCached', 'firstTestFails', 'firstTestStale', 'firstTestUnknown', 'jobSaved', 'jobReady', 'jobPartly', 'jobNotDone', 'jobUnknown', 'jobBusy', 'jobUnreadable'].includes(scenario);
+const added = !['fresh', 'ready', 'connected', 'restart', 'ghMissing', 'ghSignedOut', 'runFails', 'vmFailed', 'clusterReady', 'clusterContexts', 'wsStarting', 'wsReadyNoAi', 'wsReinstall', 'firstDownloadFails', 'firstCached', 'firstIncluded', 'firstTestFails', 'firstTestStale', 'firstTestUnknown', 'jobSaved', 'jobReady', 'jobPartly', 'jobNotDone', 'jobUnknown', 'jobBusy', 'jobUnreadable'].includes(scenario);
 const upgradeScenario = scenario === 'wsUpdate' || scenario === 'wsRestore' || scenario === 'wsRecovery';
 const sendScenario = ['sendBlocked', 'sendRunning', 'sendFailed', 'sendPassed', 'sendLocalFailed'].includes(scenario);
 const remoteScenario = sendScenario || scenario === 'clusterDenied' || scenario === 'clusterUnreachable';
@@ -564,7 +565,7 @@ let cleanupRefused = scenario === 'aiStuck' || scenario === 'freshBlocked' || sc
 const refusal = () => scenario === 'aiUnknown' ? reconnectUnknown : reconnectRefused;
 // Native's plan: whether the action can start, and whether first install reuses the cached download.
 // A new computer has nothing downloaded yet; elsewhere first install reuses the download already here.
-const freshPlan = () => ({ ...(scenario === 'freshBlocked' ? { blocked: 'updateHistory' } : {}), image: scenario === 'freshDownload' ? { kind: 'download', bytes: 1_967_572_914 } : fresh && !selected && scenario !== 'firstCached' ? { kind: 'download' } : { kind: 'cached' } });
+const freshPlan = () => ({ ...(scenario === 'freshBlocked' ? { blocked: 'updateHistory' } : {}), image: scenario === 'freshDownload' ? { kind: 'download', bytes: 1_967_572_914 } : scenario === 'firstIncluded' ? { kind: 'included' } : fresh && !selected && scenario !== 'firstCached' ? { kind: 'download' } : { kind: 'cached' } });
 function freshReport() { return { workspaceFreshPlan: freshPlan(), ...(freshWorkspace ? { workspaceFresh: freshWorkspace } : {}) }; }
 let freshCount = 0;
 async function freshStart() {

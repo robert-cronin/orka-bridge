@@ -90,6 +90,13 @@ you meant to download from this repository; keep system protections enabled.
    If Bridge is already open, choose **Quit Bridge** from its tray icon before
    installing another version.
 
+A larger installer, `bridge-windows-x64-setup-with-workspace.exe` (about
+2 GB), also carries the workspace, for a computer with a slow or metered
+connection: setup then downloads nothing. Bridge checks the included files as
+it checks a download, and downloads any that don't match. The included copy
+stays in the app folder, using about 2 GB more disk than the usual installer,
+until you uninstall Bridge.
+
 Or use `bridge-windows-x64.zip` instead of the installer: use File Explorer's
 **Extract All** into a writable folder, keep the whole folder, including
 `native\qemu` and notices, and open `orka-bridge.exe` from that folder, not

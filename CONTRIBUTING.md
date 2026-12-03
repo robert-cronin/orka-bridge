@@ -49,6 +49,7 @@ These scenarios open states the ordinary walk can't reach. The workspace ones op
 | `wsReinstall` | Reopened after a first install that never booted: native retired it at launch and installs again from the start, as an ordinary first install | Opens there |
 | `firstDownloadFails` | First run: the workspace download fails partway, then Try again finishes it | Start with an example → Set up → Continue |
 | `firstCached` | First run on a computer that already has the workspace's download: Welcome and the choice say Already downloaded | Welcome, then Start with an example → Set up |
+| `firstIncluded` | First run from the Windows installer that carries the workspace: Welcome and the choice say it is included, with no download | Welcome, then Start with an example → Set up |
 | `firstTestFails` | First run: the first agent's test fails | Start with an example → Set up → Continue, then Connect the AI |
 | `firstTestStale` | First run: the first test's result is from an earlier edit, so it needs running again | Start with an example → Set up → Continue, then Connect the AI |
 | `firstTestUnknown` | First run: the first test's result can't be confirmed | Start with an example → Set up → Continue, then Connect the AI |

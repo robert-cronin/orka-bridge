@@ -759,6 +759,14 @@ fn the_reply_names_only_native_paths_and_finite_states() {
         serde_json::json!({"image":{"kind":"cached"}})
     );
     assert_eq!(
+        serde_json::to_value(FreshPlan {
+            blocked: None,
+            image: FreshImage::Included
+        })
+        .unwrap(),
+        serde_json::json!({"image":{"kind":"included"}})
+    );
+    assert_eq!(
         serde_json::to_value(FreshStatusDto::Replacing).unwrap(),
         serde_json::json!({"state":"replacing"})
     );

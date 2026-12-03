@@ -29,7 +29,13 @@ export function formatNeededGB(bytes: number) {
 }
 
 // `downloaded`: native found the workspace's download already on this computer, so nothing needs downloading.
-export function setupTime(requirements: WorkspaceRequirements | null | undefined, downloaded = false) {
+// `included`: the workspace came with Bridge (the Windows installer that carries it), so nothing downloads either.
+export function setupTime(requirements: WorkspaceRequirements | null | undefined, downloaded = false, included = false) {
+  if (included) {
+    if (!requirements || requirements.readySeconds === null) return 'Included with Bridge, no download';
+    const minutes = Math.max(1, Math.round(requirements.readySeconds / 60));
+    return `Included with Bridge, no download, then about ${minutes} minute${minutes === 1 ? '' : 's'} to start`;
+  }
   if (downloaded) {
     if (!requirements || requirements.readySeconds === null) return 'Already downloaded';
     const minutes = Math.max(1, Math.round(requirements.readySeconds / 60));
@@ -43,8 +49,8 @@ export function setupTime(requirements: WorkspaceRequirements | null | undefined
 }
 
 // The card answers "do I have room?" with one disk figure; diskDetail keeps the rest.
-export function setupNeeds(requirements: WorkspaceRequirements, downloaded = false) {
-  const download = downloaded ? 'Already downloaded. ' : requirements.downloadBytes === null ? '' : `Downloads about ${formatRequirementGB(requirements.downloadBytes)}. `;
+export function setupNeeds(requirements: WorkspaceRequirements, downloaded = false, included = false) {
+  const download = included ? 'Included with Bridge, nothing to download. ' : downloaded ? 'Already downloaded. ' : requirements.downloadBytes === null ? '' : `Downloads about ${formatRequirementGB(requirements.downloadBytes)}. `;
   const memory = `${formatRequirementGB(requirements.memoryBytes)} of memory`;
   const needs = requirements.freeDiskBytes === null
     ? `Needs virtualization and ${memory}.`

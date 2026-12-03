@@ -17,7 +17,7 @@ export type FreshStatus =
   // Folders Bridge didn't expect, left as they are; the workspace waits until they're moved.
   | { state: 'conflict'; found: string[] };
 // Whether the action can start, and what first install will need.
-export type FreshImage = { kind: 'cached' } | { kind: 'download'; bytes?: number } | { kind: 'unknown' };
+export type FreshImage = { kind: 'cached' } | { kind: 'included' } | { kind: 'download'; bytes?: number } | { kind: 'unknown' };
 export type FreshPlan = { blocked?: FreshRefusal; image: FreshImage };
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const keys = (value: object) => Object.keys(value).sort().join(',');
@@ -51,7 +51,7 @@ export function isFreshPlan(value: unknown): value is FreshPlan {
   if (!image || typeof image !== 'object' || Array.isArray(image)) return false;
   const i = image as Record<string, unknown>;
   if (i.kind === 'download') return keys(i) === (i.bytes === undefined ? 'kind' : 'bytes,kind') && (i.bytes === undefined || bytes(i.bytes));
-  return (i.kind === 'cached' || i.kind === 'unknown') && keys(i) === 'kind';
+  return (i.kind === 'cached' || i.kind === 'included' || i.kind === 'unknown') && keys(i) === 'kind';
 }
 
 // What the renderer shows: a native status, or a reply it couldn't read. Never accepted from native.
@@ -80,6 +80,7 @@ export function freshKey(status?: FreshShown): string | undefined {
 export function downloadLine(plan?: FreshPlan): string {
   const image = plan?.image;
   if (image?.kind === 'cached') return 'Bridge reuses the download already on this computer.';
+  if (image?.kind === 'included') return 'Bridge sets it up from the copy that came with it, so nothing is downloaded.';
   if (image?.kind === 'download') return image.bytes ? `Bridge downloads the workspace again: about ${formatRequirementGB(image.bytes)}.` : 'Bridge downloads the workspace again.';
   return "If the workspace's download isn't on this computer any more, Bridge downloads it again.";
 }

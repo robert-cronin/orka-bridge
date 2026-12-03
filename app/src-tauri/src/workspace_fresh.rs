@@ -89,6 +89,8 @@ pub enum AiOutcome {
 pub enum FreshImage {
     /// The current release's image is already in the cache.
     Cached,
+    /// The current release's image came with Bridge: first install copies it, no download.
+    Included,
     /// The image must be downloaded: compressed image plus boot files.
     Download {
         #[serde(skip_serializing_if = "Option::is_none")]

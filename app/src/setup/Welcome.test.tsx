@@ -81,6 +81,16 @@ test('a download already on this computer reads as already downloaded on Welcome
   expect(await screen.findByText((_, node) => node?.tagName === 'P' && node.textContent === 'Already downloaded. Needs virtualization and 6.4 GB of memory.')).toBeTruthy();
 });
 
+test('a workspace that came with Bridge reads as included, with no download, on Welcome and the choice', async () => {
+  native({ ...unselected, workspaceFreshPlan: { image: { kind: 'included' } } }); const user = userEvent.setup(); render(<App />);
+  expect(await screen.findByText('Included with Bridge, no download')).toBeTruthy();
+  expect(screen.getByText('Start the private workspace that came with Bridge.')).toBeTruthy();
+  expect(screen.queryByText(/Mostly a|Already downloaded/)).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'Start with an example' }));
+  await user.click(await screen.findByRole('button', { name: 'Set up' }));
+  expect(await screen.findByText((_, node) => node?.tagName === 'P' && node.textContent === 'Included with Bridge, nothing to download. Needs virtualization and 6.4 GB of memory.')).toBeTruthy();
+});
+
 test('welcome chrome advances only after Start with an example, including with denied preference storage', async () => {
   native(); vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('Denied', 'SecurityError'); });
   const user = userEvent.setup(); render(<App />);

@@ -1124,6 +1124,10 @@ fn main() {
         .setup(move |app| {
             #[cfg(debug_assertions)]
             startup_marker("setup");
+            // The Windows installer that carries the workspace puts its files beside the app.
+            if let Ok(resources) = app.path().resource_dir() {
+                bridge_engine::runtime::acquire::set_bundled_dir(resources.join("workspace"));
+            }
             let store = Arc::new(SetupStore::with_upgrade_root(
                 app.path().app_data_dir().ok(),
                 app.path().app_local_data_dir().ok(),

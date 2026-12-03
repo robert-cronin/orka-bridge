@@ -35,3 +35,11 @@ test('a download already on this computer is named as such, not as a download to
   expect(setupNeeds(measured, true)).toBe('Already downloaded. Needs virtualization, 6.4 GB of memory and 13.3 GB of free disk.');
   expect(setupNeeds(measured)).toBe('Downloads about 2.0 GB. Needs virtualization, 6.4 GB of memory and 13.3 GB of free disk.');
 });
+
+test('a workspace that came with Bridge is named as included, with nothing to download', () => {
+  const measured = { memoryBytes: 6 * 1024 ** 3, stateDiskBytes: 32 * 1024 ** 3, downloadBytes: 2_000_000_000, setupDiskBytes: null, freeDiskBytes: 13_300_000_000, readySeconds: 134 };
+  expect(setupTime(measured, false, true)).toBe('Included with Bridge, no download, then about 2 minutes to start');
+  expect(setupTime({ ...measured, readySeconds: null }, false, true)).toBe('Included with Bridge, no download');
+  expect(setupTime(undefined, false, true)).toBe('Included with Bridge, no download');
+  expect(setupNeeds(measured, false, true)).toBe('Included with Bridge, nothing to download. Needs virtualization, 6.4 GB of memory and 13.3 GB of free disk.');
+});
