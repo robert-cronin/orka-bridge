@@ -1,0 +1,112 @@
+name: Guest image build
+
+# Builds the workspace OS disk and boot assets for both architectures from this commit and
+# keeps them as short-lived run artifacts. Nothing is published.
+on:
+  push:
+    branches: [demo/arm64-image-build]
+  pull_request:
+    paths:
+      - 'images/**'
+      - 'runtime/**'
+      - 'hack/arm64-image/**'
+      - '.github/workflows/guest-image-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guest-image-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            platform: windows
+            format: qcow2
+            min_host: '10.0'
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            platform: macos
+            format: raw
+            min_host: '13.0'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 330
+    env:
+      ARCH: ${{ matrix.arch }}
+      IMAGE_PLATFORM: ${{ matrix.platform }}
+      IMAGE_FORMAT: ${{ matrix.format }}
+      MIN_HOST: ${{ matrix.min_host }}
+      LIBGUESTFS_BACKEND: direct
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Builder facts
+        run: |
+          uname -a
+          nproc
+          free -g
+          df -h / /mnt "$RUNNER_TEMP" || true
+          if [ -e /dev/kvm ]; then
+            ls -l /dev/kvm
+            echo "KVM: present"
+          else
+            echo "KVM: absent (libguestfs will use TCG emulation)"
+          fi
+      - name: Builder packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libguestfs-tools qemu-utils binutils initramfs-tools-core zstd >/dev/null
+          # libguestfs boots the host kernel; Ubuntu ships it root-only.
+          sudo chmod 0644 /boot/vmlinuz-*
+          if [ -e /dev/kvm ]; then sudo chmod 0666 /dev/kvm; fi
+          guestfish --version
+          qemu-img --version | head -1
+      - name: Appliance launch probe
+        run: |
+          probe=$(mktemp -d)
+          truncate -s 64M "$probe/probe.img"
+          start=$(date +%s%N)
+          guestfish -a "$probe/probe.img" run
+          echo "appliance launch: $(( ($(date +%s%N) - start) / 1000000 )) ms"
+          LIBGUESTFS_DEBUG=1 guestfish -a "$probe/probe.img" run 2>&1 | grep -Eio 'accel=[a-z:]+|-accel [a-z]+|kvm[^ ]*' | sort -u || true
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: '1.98.1'
+          targets: ${{ matrix.arch == 'arm64' && 'aarch64-unknown-linux-musl' || 'x86_64-unknown-linux-musl' }}
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: '1.26.10'
+          cache: false
+      - name: Work directory
+        run: |
+          if sudo mkdir -p /mnt/bridge-image 2>/dev/null; then
+            sudo chown "$(id -u):$(id -g)" /mnt/bridge-image
+            echo "W=/mnt/bridge-image" >> "$GITHUB_ENV"
+          else
+            echo "W=$RUNNER_TEMP/bridge-image" >> "$GITHUB_ENV"
+          fi
+      - name: Build
+        run: |
+          start=$(date +%s)
+          bash hack/arm64-image/collect.sh "$W"
+          echo "full build: $(( $(date +%s) - start )) s"
+          du -sh "$W/package" "$W/build/os"
+          df -h "$W"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: guest-image-${{ matrix.arch }}
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            ${{ env.W }}/package
+            ${{ env.W }}/receipts
