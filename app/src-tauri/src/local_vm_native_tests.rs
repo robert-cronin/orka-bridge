@@ -1716,7 +1716,7 @@ mod release_image_tests {
                 serde_json::from_slice(include_bytes!("../../../images/release-set.json")).unwrap();
             let tag = policy["imageRelease"]["tag"].as_str().unwrap();
             let base =
-                format!("https://github.com/orka-agents/orka-bridge/releases/download/{tag}/");
+                format!("https://github.com/robert-cronin/orka-bridge/releases/download/{tag}/");
             assert_eq!(profile.pin.release_id, tag);
             assert_eq!(profile.pin.asset_base, base);
             let platform = if target == ImageTarget::MacosArm64 {
