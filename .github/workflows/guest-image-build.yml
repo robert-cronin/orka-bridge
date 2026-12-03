@@ -67,12 +67,18 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends libguestfs-tools qemu-utils binutils initramfs-tools-core zstd >/dev/null
           if [ "$ARCH" = arm64 ]; then sudo apt-get install -y -qq --no-install-recommends qemu-efi-aarch64 >/dev/null; fi
           if [ ! -e /dev/kvm ]; then
-            # Without KVM libguestfs picks a CPU model too old for the host kernel it boots;
-            # emulate the newest model instead.
+            # libguestfs asks for the host CPU (and on Arm the host GIC), which only KVM provides;
+            # emulate the newest models instead.
             real=$(command -v "qemu-system-$(uname -m)")
             mkdir -p "$RUNNER_TEMP/hv"
-            printf '#!/bin/sh\nexec %s "$@" -cpu max\n' "$real" > "$RUNNER_TEMP/hv/qemu"
+            {
+              echo '#!/bin/bash'
+              echo 'args=()'
+              echo 'for a in "$@"; do a=${a//gic-version=host/gic-version=max}; [ "$a" = host ] && [ "${args[-1]:-}" = -cpu ] && a=max; args+=("$a"); done'
+              echo "exec $real \"\${args[@]}\""
+            } > "$RUNNER_TEMP/hv/qemu"
             chmod 755 "$RUNNER_TEMP/hv/qemu"
+            cat "$RUNNER_TEMP/hv/qemu"
             echo "LIBGUESTFS_HV=$RUNNER_TEMP/hv/qemu" >> "$GITHUB_ENV"
           fi
           # libguestfs boots the host kernel; Ubuntu ships it root-only.
