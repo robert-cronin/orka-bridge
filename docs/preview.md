@@ -25,7 +25,8 @@ setup. The VM runs locally, but model requests go to Copilot over the internet.
 - Windows: enable hardware virtualization and **Windows Hypervisor Platform**
   in **Turn Windows features on or off**; restart if asked. Ask your
   administrator if needed. Bridge uses WHPX, not WSL.
-- Windows: install the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
+- Windows: the installer adds the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
+  if it's missing, which needs internet access; with the ZIP, install it yourself
   if missing. The app includes its QEMU VM engine; don't install QEMU separately.
 - Install [GitHub CLI](https://cli.github.com/) and sign in to `github.com`
   with an account that has Copilot access. In a terminal, run
@@ -45,7 +46,8 @@ setup. The VM runs locally, but model requests go to Copilot over the internet.
 Budget **60 GiB free on Windows** or **65 GiB on Mac** on the drive holding
 your user profile. This includes room for the app, cached image, private VM
 copy, disk growth and working space. If you download the app to another drive,
-that drive also needs room for its archive and extraction.
+that drive also needs room for the download, and for extraction if you use the
+ZIP or tar.gz.
 
 Setup itself checks for about 23 GiB free on a Mac, or 13 GiB on Windows,
 before it writes the image. The choice screen shows the figure for your build.
@@ -76,18 +78,29 @@ you meant to download from this repository; keep system protections enabled.
 
 ### Windows
 
-1. Download `bridge-windows-x64.zip`. Use File Explorer's **Extract All** into
-   a writable folder. Keep the whole folder, including `native\qemu` and notices.
-2. Open `orka-bridge.exe` from that folder, not from inside the ZIP.
-3. If SmartScreen says **Windows protected your PC**, choose **More info**,
-   check the executable, then **Run anyway**. If that option is absent or
+1. Download `bridge-windows-x64-setup.exe` and open it.
+2. If SmartScreen says **Windows protected your PC**, choose **More info**,
+   check the file name, then **Run anyway**. If that option is absent or
    another policy blocks it, [report the block](#report-a-problem) rather than
    disabling protection.
+3. The installer sets Bridge up for your Windows account only, so it doesn't
+   ask for an administrator. It installs into `%LOCALAPPDATA%\Bridge`, adds
+   Bridge to the Start menu and installs WebView2 if it's missing. Leave
+   **Run Bridge** ticked on its last page, or open Bridge from the Start menu.
+   If Bridge is already open, choose **Quit Bridge** from its tray icon before
+   installing another version.
+
+Or use `bridge-windows-x64.zip` instead of the installer: use File Explorer's
+**Extract All** into a writable folder, keep the whole folder, including
+`native\qemu` and notices, and open `orka-bridge.exe` from that folder, not
+from inside the ZIP. SmartScreen asks in the same way.
 
 ### Mac
 
-1. Download `bridge-macos-arm64.tar.gz` and open it in Finder to extract
-   `Bridge.app`. Move it to Applications or your own Applications folder.
+1. Download `bridge-macos-arm64.dmg` and open it. In the window that opens,
+   drag Bridge onto the Applications shortcut, then eject the Bridge disk.
+   Or download `bridge-macos-arm64.tar.gz`, open it in Finder to extract
+   `Bridge.app`, and move that to Applications or your own Applications folder.
 2. Open the app. If blocked as unidentified or unnotarized, open **System
    Settings > Privacy & Security**, find Bridge and choose **Open Anyway**.
    Confirm **Open** and authenticate if asked; wording varies by macOS version.
@@ -131,6 +144,31 @@ its workspace and starts it automatically; **Use GitHub sign-in** reuses Bridge'
 
 ## Remove Bridge
 
+Removing Bridge never deletes your agent files under `Orka/agents` in your
+home folder: keep or back them up, and delete them yourself only if unwanted.
+It doesn't revoke your GitHub token or sign GitHub CLI out either.
+
+### Windows, installed with the installer
+
+1. Choose **Quit Bridge** from its tray icon and wait for Bridge to close.
+   The uninstaller asks you to if Bridge is still open.
+2. In **Settings > Apps > Installed apps**, choose **Uninstall** for Bridge.
+3. To remove everything Bridge stored too, tick **Also delete Bridge's
+   workspace and settings** and confirm. This permanently deletes
+   `%LOCALAPPDATA%\ai.orka.bridge` (workspace disks, cached images, results
+   and window data, often 10 GB or more), `%APPDATA%\ai.orka.bridge` (setup
+   and model choices) and Bridge's saved sign-ins in Windows Credential
+   Manager. It can't be undone. Leave it unticked to keep them for a later
+   install; you can then delete them as in steps 4 and 5 below.
+
+The uninstaller removes the app folder, its Start menu and desktop shortcuts
+and its entry in Installed apps. WebView2, if the installer added it, stays:
+Windows and other apps use it. For a silent uninstall, run
+`"%LOCALAPPDATA%\Bridge\uninstall.exe" /S`, which keeps Bridge's data; add
+`/DELETEAPPDATA` after `/S` to delete it as the checkbox does.
+
+### Mac, or the Windows ZIP
+
 1. While the workspace runs, choose **Remove sign-in** in **Clusters**' model
    section. Wait there for **Bridge no longer has a saved sign-in. GitHub CLI
    stays signed in.** This stops the model connection and clears the VM and
@@ -139,8 +177,9 @@ its workspace and starts it automatically; **Use GitHub sign-in** reuses Bridge'
    keeps refusing, choose **Start a fresh workspace** there instead: Bridge
    replaces the workspace and removes its saved sign-in, then you can quit.
 2. Choose **Quit Bridge**; closing a running workspace's window isn't enough.
-3. Delete the extracted Windows app folder, or move `Bridge.app` to Trash.
-   Remove the downloaded archive too if you no longer need it.
+3. On a Mac, drag `Bridge.app` from Applications to the Trash. On Windows,
+   delete the extracted folder. Remove the downloaded disk image or archive
+   too if you no longer need it.
 4. Open the following folder in File Explorer's address bar, or Finder's
    **Go > Go to Folder**. Delete `local-vm-v1`, any `discarded-…` folders
    left by **Start a fresh workspace**, and `image-cache-v1` inside it to
@@ -149,11 +188,14 @@ its workspace and starts it automatically; **Use GitHub sign-in** reuses Bridge'
    - Windows: `%LOCALAPPDATA%\ai.orka.bridge`
    - Mac: `~/Library/Application Support/ai.orka.bridge`
 
-5. Optionally remove native preferences and history by deleting the whole
-   folder above instead. On Windows also delete `%APPDATA%\ai.orka.bridge`.
-   Deleting folders doesn't replace **Remove sign-in**.
-   Your agent files under `Orka/agents` are separate:
-   keep or back them up; delete them separately only if unwanted.
+5. To remove everything else Bridge stored, delete that whole folder instead.
+   On Windows also delete `%APPDATA%\ai.orka.bridge`. On a Mac also delete
+   `~/Library/Caches/ai.orka.bridge` and `~/Library/WebKit/ai.orka.bridge`
+   if they exist. Deleting folders doesn't replace **Remove sign-in**: if
+   that failed, delete the saved sign-in yourself. On a Mac, open **Keychain
+   Access**, search for `ai.orka.bridge.signin.v1` and delete each item
+   found. On Windows, open **Credential Manager > Windows Credentials** and
+   remove each generic credential starting `ai.orka.bridge.signin.v1/`.
 
 ## If something's different
 
