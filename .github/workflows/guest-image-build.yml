@@ -65,6 +65,16 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends libguestfs-tools qemu-utils binutils initramfs-tools-core zstd >/dev/null
+          if [ "$ARCH" = arm64 ]; then sudo apt-get install -y -qq --no-install-recommends qemu-efi-aarch64 >/dev/null; fi
+          if [ ! -e /dev/kvm ]; then
+            # Without KVM libguestfs picks a CPU model too old for the host kernel it boots;
+            # emulate the newest model instead.
+            real=$(command -v "qemu-system-$(uname -m)")
+            mkdir -p "$RUNNER_TEMP/hv"
+            printf '#!/bin/sh\nexec %s "$@" -cpu max\n' "$real" > "$RUNNER_TEMP/hv/qemu"
+            chmod 755 "$RUNNER_TEMP/hv/qemu"
+            echo "LIBGUESTFS_HV=$RUNNER_TEMP/hv/qemu" >> "$GITHUB_ENV"
+          fi
           # libguestfs boots the host kernel; Ubuntu ships it root-only.
           sudo chmod 0644 /boot/vmlinuz-*
           if [ -e /dev/kvm ]; then sudo chmod 0666 /dev/kvm; fi
@@ -75,9 +85,12 @@ jobs:
           probe=$(mktemp -d)
           truncate -s 64M "$probe/probe.img"
           start=$(date +%s%N)
-          guestfish -a "$probe/probe.img" run
+          if ! guestfish -a "$probe/probe.img" run; then
+            LIBGUESTFS_DEBUG=1 LIBGUESTFS_TRACE=1 guestfish -a "$probe/probe.img" run 2>&1 | tail -80
+            exit 1
+          fi
           echo "appliance launch: $(( ($(date +%s%N) - start) / 1000000 )) ms"
-          LIBGUESTFS_DEBUG=1 guestfish -a "$probe/probe.img" run 2>&1 | grep -Eio 'accel=[a-z:]+|-accel [a-z]+|kvm[^ ]*' | sort -u || true
+          LIBGUESTFS_DEBUG=1 guestfish -a "$probe/probe.img" run 2>&1 | grep -Eo 'accel[= ][a-z:]+|-cpu [a-z0-9-]+' | sort -u || true
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
         with:
           toolchain: '1.98.1'
