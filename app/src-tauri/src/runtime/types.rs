@@ -23,7 +23,7 @@ pub enum PreflightFailure {
 }
 
 /// The finite step a workspace failure belongs to. `Download` is reserved for a typed
-/// network failure; no native acquisition path exists to report progress for it.
+/// network failure; other failures while downloading report `Verify`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WorkspaceOperation {
@@ -43,6 +43,8 @@ pub enum WorkspaceCause {
     Permission,
     NoSpace,
     Integrity,
+    /// The saved download was damaged, was fetched again once, and still failed verification.
+    StillDamaged,
     WorkspaceUpdateRequired,
     WorkspaceVersionUnsupported,
     InUse,
@@ -124,6 +126,7 @@ impl WorkspaceFailure {
                     | ImageError::LimitExceeded
                     | ImageError::UnsafePath
                     | ImageError::RetainedImage => C::Integrity,
+                    ImageError::StillDamaged => C::StillDamaged,
                     ImageError::WorkspaceUpdateRequired => C::WorkspaceUpdateRequired,
                     ImageError::WorkspaceVersionUnsupported => C::WorkspaceVersionUnsupported,
                     ImageError::NoSpace => C::NoSpace,

@@ -30,6 +30,7 @@ test.each([
   ['permission', 'does not have permission', 'workspace'],
   ['noSpace', "isn't enough free space", 'workspace'],
   ['integrity', "couldn't be verified", 'workspace'],
+  ['stillDamaged', 'was damaged too', 'workspace'],
   ['inUse', 'still in use', 'workspace'],
   ['network', "couldn't be downloaded", undefined],
   ['preparation', "couldn't be prepared", undefined],

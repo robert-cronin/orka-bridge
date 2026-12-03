@@ -49,7 +49,7 @@ function useStepTime(progress: WorkspaceProgress | null | undefined): string | u
   } else if (progress && clock && clock.last !== progress.elapsedMs) setClock({ ...clock, last: progress.elapsedMs });
   if (!progress || progress.phase === 'starting' || !clock || clock.phase !== progress.phase) return undefined;
   const seconds = plural(Math.floor(Math.max(0, progress.elapsedMs - clock.from) / 1000), 'second');
-  return clock.known ? `${seconds} ${progress.phase === 'verifying' ? 'checking files' : 'installing files'}.` : `Setup has been running for ${seconds}.`;
+  return clock.known ? `${seconds} ${progress.phase === 'verifying' ? 'checking files' : progress.phase === 'materializing' ? 'installing files' : 'downloading files'}.` : `Setup has been running for ${seconds}.`;
 }
 const rowClass: Record<Status, string> = { passed: 'step-done', failed: 'step-failed', running: 'step-current', 'needs-you': 'step-current', stale: 'step-waiting', 'not-started': 'step-waiting' };
 // Completed rows stay in place; only the active row opens its progress.
