@@ -39,6 +39,7 @@ fn main() {
             "setup_example",
             "setup_help_facts",
             "setup_check_model",
+            "setup_github_cli",
             "agent_run",
             "agent_run_status",
             "agent_run_cancel",

@@ -418,6 +418,16 @@ async fn setup_check_model(
     Arc::clone(state.inner()).check_copilot_async().await
 }
 
+/// Host-only: whether GitHub CLI is installed and names a github.com login, from its own
+/// configuration, so the AI card can offer first a route that can work here. Reads no token.
+#[tauri::command]
+async fn setup_github_cli() -> bridge_engine::runtime::credentials::GithubCliState {
+    bridge_engine::runtime::credentials::github_cli_route(
+        bridge_engine::local_vm::installs_key_image(),
+    )
+    .await
+}
+
 #[tauri::command]
 async fn setup_connect_key(
     vendor: bridge_runtime_protocol::ModelVendor,
@@ -1289,6 +1299,7 @@ fn main() {
             setup_example,
             setup_connect_model,
             setup_check_model,
+            setup_github_cli,
             setup_connect_key,
             setup_remove_model,
             setup_reset_model,
