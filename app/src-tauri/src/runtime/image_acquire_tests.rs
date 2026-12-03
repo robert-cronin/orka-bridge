@@ -241,20 +241,22 @@ async fn interruption_retains_complete_chunks_and_retry_fetches_only_missing_ass
     acquire_image(&image, &cache, &client, closed.clone(), |_| {})
         .await
         .unwrap();
-    assert_eq!(server.calls.load(Ordering::SeqCst), 4);
+    // Download progress is reported at asset boundaries, so the stop came after the second asset
+    // was complete: only the third is fetched again.
+    assert_eq!(server.calls.load(Ordering::SeqCst), 3);
     let tx_cache = ImageCache::open(&temp.path().join("busy-cache")).unwrap();
     let _owner = tx_cache.begin(&image).unwrap();
     assert!(matches!(
         acquire_image(&image, &tx_cache, &client, closed.clone(), |_| {}).await,
         Err(ImageError::Busy)
     ));
-    assert_eq!(server.calls.load(Ordering::SeqCst), 4);
+    assert_eq!(server.calls.load(Ordering::SeqCst), 3);
     let (_sender, stopped) = watch::channel(true);
     assert!(matches!(
         acquire_image(&image, &cache, &client, stopped, |_| {}).await,
         Err(ImageError::Cancelled)
     ));
-    assert_eq!(server.calls.load(Ordering::SeqCst), 4);
+    assert_eq!(server.calls.load(Ordering::SeqCst), 3);
 }
 
 #[tokio::test]
@@ -342,11 +344,18 @@ async fn acquisition_streams_assets_reports_progress_and_reuses_without_http() {
         .join(&image.identity().manifest_sha256)
         .join("generation-1");
     std::fs::write(root.join("os.disk"), b"corrupt").unwrap();
-    assert!(matches!(
-        acquire_image(&image, &cache, &client, closed, |_| {}).await,
-        Err(ImageError::Integrity)
-    ));
-    assert_eq!(server.calls.load(Ordering::SeqCst), files.len());
+    // A damaged saved download is set aside and fetched again, once.
+    let healed = std::sync::Mutex::new(Vec::new());
+    acquire_image(&image, &cache, &client, closed, |event| {
+        healed.lock().unwrap().push(event)
+    })
+    .await
+    .unwrap();
+    assert!(healed
+        .into_inner()
+        .unwrap()
+        .contains(&ImageProgress::Refetching));
+    assert_eq!(server.calls.load(Ordering::SeqCst), 2 * files.len());
 }
 
 #[tokio::test]
