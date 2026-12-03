@@ -1,6 +1,7 @@
 name: Apple helper core and I/O
 on:
   push:
+    branches-ignore: ['demo/**']
     paths:
       - 'app/src-tauri/native/macos/**'
       - 'scripts/test-vm-helper-macos.sh'

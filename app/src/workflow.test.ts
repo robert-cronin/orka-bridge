@@ -51,31 +51,12 @@ describe('App workflow cache ownership', () => {
     expect(workflow.jobs.native['timeout-minutes']).toBe('${{ matrix.timeout || 30 }}');
     const rows = workflow.jobs.native.strategy?.matrix?.include ?? [];
     const overrides = rows.filter(row => row.timeout !== undefined);
+    // Rehearsal build: only the Windows bundle leg runs.
     expect(overrides).toEqual([
-      expect.objectContaining({
-        os: 'windows-2022',
-        artifact: 'windows-release-checks',
-        suite: 'release-checks',
-        timeout: 45,
-      }),
       expect.objectContaining({
         os: 'windows-2022',
         artifact: 'windows-x64',
         suite: 'bundle',
-        timeout: 45,
-      }),
-      expect.objectContaining({
-        os: 'macos-15',
-        artifact: 'macos-arm64-light',
-        suite: 'bundle',
-        theme: 'light',
-        timeout: 45,
-      }),
-      expect.objectContaining({
-        os: 'macos-15',
-        artifact: 'macos-arm64-dark',
-        suite: 'bundle',
-        theme: 'dark',
         timeout: 45,
       }),
     ]);

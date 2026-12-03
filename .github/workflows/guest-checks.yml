@@ -6,6 +6,7 @@ on:
       - 'images/guest/**'
       - '.github/workflows/guest-checks.yml'
   push:
+    branches-ignore: ['demo/**']
     paths:
       - 'images/guest/**'
       - '.github/workflows/guest-checks.yml'

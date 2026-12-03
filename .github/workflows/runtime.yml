@@ -2,6 +2,7 @@ name: Guest endpoint
 on:
   pull_request:
   push:
+    branches-ignore: ['demo/**']
 permissions:
   contents: read
 concurrency:
