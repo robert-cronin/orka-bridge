@@ -2,16 +2,18 @@
 # Collect the pinned guest inputs for one architecture, build the OS and boot assets with
 # images/guest from GUEST_COMMIT, and package the image. One-off builder for a demo image;
 # every input is checked against versions.json, the kmx profile or its upstream checksum.
-# The guest is built from this checkout's HEAD, which must be clean; WORKDIR must lie outside it.
-# Usage: collect.sh WORKDIR   (env: ARCH, IMAGE_PLATFORM, IMAGE_FORMAT, MIN_HOST)
+# The guest is built from GUEST_COMMIT (default: this checkout's HEAD, which must be clean), in a
+# detached worktree under WORKDIR; WORKDIR must lie outside the checkout.
+# Usage: collect.sh WORKDIR   (env: ARCH, IMAGE_PLATFORM, IMAGE_FORMAT, MIN_HOST, optional GUEST_COMMIT)
 set -euo pipefail
 W=$(realpath "${1:?work directory}")
 export W
 ARCH=${ARCH:?}
 HERE=$(cd "$(dirname "$0")" && pwd)
-G=$(git -C "$HERE" rev-parse --show-toplevel)
-GUEST_COMMIT=$(git -C "$G" rev-parse HEAD)
-case "$W/" in "$G"/*) echo "work directory must be outside the checkout" >&2; exit 2 ;; esac
+REPO=$(git -C "$HERE" rev-parse --show-toplevel)
+GUEST_COMMIT=$(git -C "$REPO" rev-parse --verify "${GUEST_COMMIT:-HEAD}^{commit}")
+case "$W/" in "$REPO"/*) echo "work directory must be outside the checkout" >&2; exit 2 ;; esac
+G=$W/src/guest
 ORKA=3cb1f0df36705af9ff81cb8b4e8a0f8d36ee6eea
 KMX_REV=503b3ffcbdcc0a966e3b6de6235a8a98077b989e
 DEBIAN_BASE=20261026-2643
@@ -23,6 +25,7 @@ step() { echo "::endgroup::"; echo "::group::$1 ($(date -u +%T))"; }
 echo "::group::start"
 
 step "guest source at $GUEST_COMMIT"
+git -C "$REPO" worktree add --detach "$G" "$GUEST_COMMIT"
 test -z "$(git -C "$G" status --porcelain)"
 
 step "bridge-guest $TARGET"
