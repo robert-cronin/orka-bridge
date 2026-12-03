@@ -9,7 +9,7 @@ pub const IMAGE_AVAILABLE: bool = cfg!(any(
 pub const IMAGE_BYTES: Option<u64> = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
     Some(17179869184)
 } else if cfg!(all(windows, target_arch = "x86_64")) {
-    Some(3765960704)
+    Some(2935422976)
 } else {
     None
 };
@@ -50,7 +50,7 @@ const FIRST_RUNS: [(&str, u64, Option<u64>); 2] = [
         Some(134),
     ),
     (
-        "be18ce4298a22b28bec2de5776288726bc5bd020c2dc9a62c360fc256a9718e9",
+        "275660e5057909842c12ced2c3802d4b1e8c81d6d7fc415d4fe167ba7e91c9ef",
         9_453_699_072,
         None,
     ),
