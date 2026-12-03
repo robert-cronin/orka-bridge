@@ -137,7 +137,7 @@ fn release_image(
         ImageTarget::MacosArm64 => "macos-arm64",
         ImageTarget::WindowsAmd64 => "windows-amd64",
     };
-    let base = format!("https://github.com/orka-agents/orka-bridge/releases/download/{release}/");
+    let base = format!("https://github.com/robert-cronin/orka-bridge/releases/download/{release}/");
     Some(ReleaseImage {
         pin: ImagePin {
             release_id: release.into(),
