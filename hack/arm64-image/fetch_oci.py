@@ -117,7 +117,7 @@ def main():
             index = json.loads(index_bytes)
             hits = [d for d in index["manifests"] if d["digest"] == manifest_digest
                     and d.get("platform", {}).get("os") == "linux" and d["platform"].get("architecture") == ARCH
-                    and d["platform"].get("variant", "") == ""]
+                    and d["platform"].get("variant", "") in ("", "v8" if ARCH == "arm64" else "")]
             assert len(hits) == 1, name + " index membership"
             if Path(str(meta) + "index.json").exists():
                 assert Path(str(meta) + "index.json").read_bytes() == index_bytes, name + " index differs from kmx fixture"
