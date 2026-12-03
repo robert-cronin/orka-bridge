@@ -194,7 +194,7 @@ class Apps(unittest.TestCase):
         pins = json.loads((evidence / "image-pins.json").read_bytes())
         self.assertEqual(len(pins["assets"]), 11)
         self.assertEqual(pins["images"], self.policy["images"])
-        self.assertIn("/bridge-images-preview-43e73491-r2/", pins["assetBase"])
+        self.assertIn("/bridge-images-demo-35145627/", pins["assetBase"])
         space = json.loads((evidence / "size-space.json").read_bytes())
         self.assertEqual(len(space["observations"]), 4)
         self.assertEqual(space["files"], {**{n: len(data) for n, data in self.payloads.items()},

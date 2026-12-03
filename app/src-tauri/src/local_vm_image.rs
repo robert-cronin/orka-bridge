@@ -87,15 +87,10 @@ pub(super) fn shipping_image(target: ImageTarget) -> Option<ReleaseImage> {
         ),
         ImageTarget::WindowsAmd64 => (
             include_bytes!("../../../images/release/windows-amd64.json").as_slice(),
-            "be18ce4298a22b28bec2de5776288726bc5bd020c2dc9a62c360fc256a9718e9",
+            "275660e5057909842c12ced2c3802d4b1e8c81d6d7fc415d4fe167ba7e91c9ef",
         ),
     };
-    let mut image = release_image(
-        target,
-        manifest,
-        digest,
-        "bridge-images-preview-43e73491-r2",
-    )?;
+    let mut image = release_image(target, manifest, digest, "bridge-images-demo-35145627")?;
     let source = match target {
         ImageTarget::MacosArm64 => {
             include_bytes!("../../../images/predecessors/v0.1.2/macos-arm64.json").as_slice()
