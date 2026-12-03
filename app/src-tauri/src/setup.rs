@@ -202,7 +202,7 @@ mod requirements_tests {
         let windows = first_run(ImageTarget::WindowsAmd64).unwrap();
         assert_eq!(
             windows.free_bytes,
-            9_453_699_072 + 3_765_960_704 + 31_170_919
+            9_453_699_072 + 1_868_038_144 + 30_795_371
         );
         assert_eq!(windows.ready_seconds, None);
     }
@@ -211,7 +211,7 @@ mod requirements_tests {
         use crate::{catalog, runtime::image_types::ImageTarget};
         for (target, disk) in [
             (ImageTarget::MacosArm64, 17_179_869_184),
-            (ImageTarget::WindowsAmd64, 3_765_960_704),
+            (ImageTarget::WindowsAmd64, 1_868_038_144),
         ] {
             // The cache asks for the download plus the whole decoded disk before it writes.
             let cache = catalog::image_download_bytes(target).unwrap() + disk;
@@ -229,7 +229,7 @@ mod requirements_tests {
         assert_eq!(download_bytes(ImageTarget::MacosArm64), Some(2_380_070_756));
         assert_eq!(
             download_bytes(ImageTarget::WindowsAmd64),
-            Some(1_967_572_914)
+            Some(1_109_030_421)
         );
     }
     #[cfg(not(debug_assertions))]

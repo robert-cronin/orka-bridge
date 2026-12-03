@@ -22,8 +22,8 @@ pub struct VmClient {
 /// key route. A guest without them reads such a request as an invalid frame and stops serving
 /// its channel for the rest of its boot, so the host never sends one to it. Its serving hello
 /// does not say, so the installed image's guest build does. The image pin update adds a build
-/// here once its guest handles keys; none of the pinned images does yet.
-const MODEL_KEY_GUESTS: &[&str] = &[];
+/// here once its guest handles keys.
+const MODEL_KEY_GUESTS: &[&str] = &["9475fd4455676ae53f04f9cd501f5de45f358e54"];
 // The runtime crates' harnesses compile this file without the callers that read the guest build.
 #[allow(dead_code)]
 pub(crate) fn model_key_guest(build: &str) -> bool {

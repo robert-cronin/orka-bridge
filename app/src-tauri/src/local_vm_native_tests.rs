@@ -1666,11 +1666,19 @@ mod release_image_tests {
             ),
             (
                 ImageTarget::WindowsAmd64,
-                "be18ce4298a22b28bec2de5776288726bc5bd020c2dc9a62c360fc256a9718e9",
-                3765960704,
+                "1b63833393db7158a2c9a2651315a078fe22f39fef109296331c9c5dc09b67b3",
+                1868038144,
             ),
         ] {
             let profile = shipping_image(target).expect("approved platform image");
+            let old_digest = match target {
+                ImageTarget::MacosArm64 => {
+                    "f8c2d2b1423aa63b9f9b626eb428c944e5283277303872e47df655ee6064709e"
+                }
+                ImageTarget::WindowsAmd64 => {
+                    "be18ce4298a22b28bec2de5776288726bc5bd020c2dc9a62c360fc256a9718e9"
+                }
+            };
             assert_eq!(profile.predecessors.len(), 1);
             let predecessor = &profile.predecessors[0];
             assert_eq!(predecessor.app_releases, ["v0.1.2"]);
@@ -1678,10 +1686,10 @@ mod release_image_tests {
                 predecessor.target_manifests.is_empty(),
                 "a pin change alone must not grant an unqualified transition"
             );
-            assert_eq!(predecessor.source.pin.manifest_sha256, digest);
+            assert_eq!(predecessor.source.pin.manifest_sha256, old_digest);
             assert_eq!(
                 format!("{:x}", Sha256::digest(&predecessor.source.manifest)),
-                digest
+                old_digest
             );
             assert_eq!(profile.pin.manifest_sha256, digest);
             assert_eq!(format!("{:x}", Sha256::digest(&profile.manifest)), digest);
@@ -1730,7 +1738,10 @@ mod release_image_tests {
             );
             assert_eq!(
                 resolved.identity().state_compatibility_id,
-                "engineering-43e73491"
+                match target {
+                    ImageTarget::MacosArm64 => "engineering-43e73491",
+                    ImageTarget::WindowsAmd64 => "engineering-9475fd44",
+                }
             );
             let mut other = resolved.identity().clone();
             other.manifest_sha256 = "f".repeat(64);
