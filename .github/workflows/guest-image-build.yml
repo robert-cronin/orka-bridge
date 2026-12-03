@@ -71,6 +71,7 @@ jobs:
             # emulate the newest models instead.
             real=$(command -v "qemu-system-$(uname -m)")
             mkdir -p "$RUNNER_TEMP/hv"
+            # shellcheck disable=SC2016 # the wrapper's own expansions are written literally
             {
               echo '#!/bin/bash'
               echo 'args=()'
