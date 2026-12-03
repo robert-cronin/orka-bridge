@@ -66,6 +66,7 @@ fn main() {
             "agent_save",
             "agent_reveal",
             "cluster_places",
+            "dashboard_open",
             "cluster_reconnect",
             "cluster_select",
             "cluster_forget",

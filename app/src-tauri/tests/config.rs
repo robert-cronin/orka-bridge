@@ -83,6 +83,7 @@ fn agent_commands_are_granted_only_to_local_main_window() {
         "overview_agents",
         "overview_places",
         "cluster_places",
+        "dashboard_open",
         "cluster_reconnect",
         "cluster_select",
         "cluster_forget",
@@ -171,6 +172,59 @@ fn agent_commands_are_granted_only_to_local_main_window() {
     ] {
         assert!(authority
             .resolve_access(command, "main", "main", &Origin::Local)
+            .is_none());
+    }
+}
+
+#[test]
+fn a_dashboard_window_reaches_no_command_of_bridge_or_tauri() {
+    use tauri::ipc::Origin;
+    let mut context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    let authority = context.runtime_authority_mut();
+    // Every command Bridge registers, read from the one list the manifest is built from.
+    let build = include_str!("../build.rs");
+    let list = &build[build.find(".commands(&[").unwrap()..];
+    let list = &list[..list.find("]))").unwrap()];
+    let mut commands: Vec<String> = list
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect();
+    assert!(commands.len() > 50 && commands.iter().any(|c| c == "dashboard_open"));
+    commands.extend(
+        [
+            "plugin:window|start_dragging",
+            "plugin:window|internal_toggle_maximize",
+            "plugin:window|minimize",
+            "plugin:window|toggle_maximize",
+            "plugin:window|is_maximized",
+            "plugin:window|close",
+            "plugin:window|create",
+            "plugin:webview|create_webview_window",
+            "plugin:event|listen",
+            "plugin:event|emit",
+            "plugin:app|version",
+            "plugin:path|resolve_directory",
+            "plugin:dialog|open",
+        ]
+        .map(str::to_owned),
+    );
+    let proxy = Origin::Remote {
+        url: "http://127.0.0.1:49152/".parse().unwrap(),
+    };
+    for command in &commands {
+        for origin in [&proxy, &Origin::Local] {
+            assert!(
+                authority
+                    .resolve_access(command, "dashboard-0", "dashboard-0", origin)
+                    .is_none(),
+                "{command}"
+            );
+        }
+        // Nor does the main window's grant extend to the dashboard's remote origin.
+        assert!(authority
+            .resolve_access(command, "main", "main", &proxy)
             .is_none());
     }
 }
